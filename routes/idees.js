@@ -72,7 +72,8 @@ async function reactionsAllowed() {
 }
 
 router.get("/idees", async (req, res) => {
-  const idees = await readIdeas();
+  // Champs publics seulement.
+  const idees = (await readIdeas()).map(({ notifyToken: _nt, ...i }) => i);
   res.json({ idees, count: idees.length });
 });
 

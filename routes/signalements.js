@@ -106,6 +106,7 @@ function _anonymize(text) {
     .replace(/\n+Description\s*:\n*/g, '\n')
     .trim();
   return t
+    .replace(/(?:\+|\b00)33[\s.\-]?(?:\(0\)[\s.\-]?)?[1-9](?:[\s.\-]?\d{2}){4}\b/g, '[tél. masqué]')
     .replace(/\b0[1-9](?:[\s.\-]?\d{2}){4}\b/g, '[tél. masqué]')
     .replace(/[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}/g, '[email masqué]');
 }
@@ -166,6 +167,8 @@ async function _fetchTrelloRich() {
     const statusLabel = listNameMap[card.idList] || 'À traiter';
     const comments = ((card.actions || [])
       .filter(a => a.type === 'commentCard')
+      // 🔒 en tête = note interne de la mairie : jamais publiée (même règle que le push)
+      .filter(a => !String(a.data.text || '').trimStart().startsWith('🔒'))
       .map(a => ({ text: _anonymize(a.data.text), date: a.date }))
     ).reverse();
     const photos = (card.attachments || [])
@@ -311,12 +314,7 @@ router.post("/signal", signalLimiter, async (req, res) => {
   res.json({ success: true });
 });
 
-router.get("/signalements", async (req, res) => {
-  const signals = await readSignals();
-  // Filtrer les champs sensibles (notifyToken = clé push privée de l'auteur)
-  const pub = signals.map(({ notifyToken: _nt, ...s }) => s);
-  res.json({ signalements: pub, count: pub.length });
-});
+// Deux lectures seulement : `/api/signalements` (app) et `/admin/signals` (admin).
 
 router.get('/api/signalements', async (req, res) => {
   try { res.json(await _fetchTrelloSignalements()); }
