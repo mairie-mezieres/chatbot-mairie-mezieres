@@ -14,7 +14,7 @@ router.get("/", (req, res) => {
     version: "6.5 — Mistral seul + MEL améliorée",
     uptime:  Math.floor(process.uptime()) + "s",
     routes: [
-      "/webhook","/mel","/signal","/signalements","/actus","/push/subscribe",
+      "/webhook","/mel","/signal","/api/signalements","/actus","/push/subscribe",
       "/push/unsubscribe",
       "/meteo/commune","/meteo/vigilance","/meteo/alertes/check"
     ],
@@ -35,7 +35,7 @@ router.get("/status", async (req, res) => {
     idees: ideas.length,
     signalements: signals.length,
     routes: [
-      "/webhook","/mel","/signal","/signalements","/actus","/push/subscribe",
+      "/webhook","/mel","/signal","/api/signalements","/actus","/push/subscribe",
       "/push/unsubscribe",
       "/meteo/commune","/meteo/vigilance","/meteo/alertes/check"
     ],
