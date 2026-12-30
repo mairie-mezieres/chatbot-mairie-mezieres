@@ -10,12 +10,14 @@ const { adminAuth } = require("../lib/middleware");
 const { redisGet, redisSet, redisLRange, getUpstashRedisStats } = require("../lib/redis");
 const {
   readStats, readIaStats, readSubs, readDechetsSubs,
-  readSignals, readIdeas, readAdminSettings
+  readIdeas, readAdminSettings
 } = require("../lib/store");
 const { calcIaCost, splitDayStats } = require("../lib/stats");
 const { nbUniques } = require("../lib/stats-store");
 const { filterRealProfils } = require("../lib/partager");
 const { lireEnAttente: lireVeillePresse, marquerEnvoyes: marquerVeillePresseEnvoyee } = require("../lib/veille-presse");
+const { lireEchecs, viderEchecs } = require("../lib/mel-echecs");
+const { compterSignalementsEnAttente } = require("./signalements");
 const {
   fetchMeteoFranceVigilanceRaw, extractDepartmentVigilance,
   sendWeatherPush, weatherAlertSignature, claimWeatherPush, releaseWeatherPushClaim
@@ -29,9 +31,9 @@ const {
 async function sendDailyStatsEmail() {
   if (!RESEND_API_KEY || !DAILY_STATS_EMAIL) return;
 
-  const [stats, iaStats, subs, decSubs, signals, ideas, settings] = await Promise.all([
+  const [stats, iaStats, subs, decSubs, nbSignals, ideas, settings, melEchecs] = await Promise.all([
     readStats(), readIaStats(), readSubs(), readDechetsSubs(),
-    readSignals(), readIdeas(), readAdminSettings()
+    compterSignalementsEnAttente(), readIdeas(), readAdminSettings(), lireEchecs()
   ]);
 
   const todayParis = new Intl.DateTimeFormat('sv', { timeZone: 'Europe/Paris' }).format(new Date());
@@ -103,8 +105,9 @@ async function sendDailyStatsEmail() {
   const melQRaw = await redisLRange(`mat:mel:questions:${today}`, 0, -1).catch(() => []);
   const melQuestions = melQRaw.map(s => typeof s === 'object' ? s : (() => { try { return JSON.parse(s); } catch { return { q: String(s), cat: '' }; } })());
 
-  // Signalements / idées en attente
-  const pendingSignals = signals.filter(s => !s.status || s.status === 'pending' || s.status === 'new');
+  // Signalements en attente : lus dans Trello (`null` = illisible ce soir).
+  // Idées : leur statut est posé par l'admin, dans Redis.
+  const showPending = (n) => n === null || n > 0;
   const pendingIdeas   = ideas.filter(i => !i.status || i.status === 'pending' || i.status === 'new');
 
   // Installations PWA
@@ -301,6 +304,11 @@ ${card('⚡ Redis Upstash', statGrid([
   [redisCmdMonth !== null ? redisCmdMonth : '—', 'Commandes ce mois']
 ]))}
 
+${melEchecs.total > 0 ? card(`⚠️ MEL n'a pas pu répondre (${melEchecs.total} fois)`,
+  `<div style="${FONT};font-size:13px;color:#2d2d2d;line-height:1.6">Depuis le dernier mail, l'habitant a reçu le message « difficulté technique » au lieu d'une réponse :</div>`
+  + melEchecs.causes.map(([c, n]) => `<div style="${FONT};background:#fee2e2;border-radius:6px;padding:6px 10px;margin:6px 0;font-size:13px;color:#7f1d1d">${n} × ${esc(c)}</div>`).join('')
+  + `<div style="${FONT};font-size:11px;color:#5a7065;line-height:1.6;padding-top:4px">À vérifier dans l'administration : 🧪 Services → 🤖 Mistral.</div>`) : ''}
+
 ${card('🤖 Questions posées à MEL', melQuestions.length === 0
   ? `<p style="${FONT};color:#6b7280;font-style:italic;font-size:13px;margin:0">Pas de question posée aujourd'hui.</p>`
   : `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse">
@@ -318,8 +326,8 @@ ${card('🤖 Questions posées à MEL', melQuestions.length === 0
       </tbody>
     </table>`)}
 
-${pendingSignals.length > 0 || pendingIdeas.length > 0 ? card('📋 En attente de traitement', statGrid([
-  pendingSignals.length > 0 ? [pendingSignals.length, '🚨 Signalements en attente', '#fef3c7'] : null,
+${showPending(nbSignals) || pendingIdeas.length > 0 ? card('📋 En attente de traitement', statGrid([
+  showPending(nbSignals) ? [nbSignals === null ? '—' : nbSignals, nbSignals === null ? '🚨 Signalements : Trello illisible ce soir' : '🚨 Signalements en attente', '#fef3c7'] : null,
   pendingIdeas.length   > 0 ? [pendingIdeas.length,   '💡 Idées en attente',        '#fef3c7'] : null
 ])) : ''}
 
@@ -367,12 +375,14 @@ ${pendingSignals.length > 0 || pendingIdeas.length > 0 ? card('📋 En attente d
     `- Commandes aujourd'hui : ${redisCmdDay !== null ? redisCmdDay + pct : '—'}`,
     `- Commandes ce mois : ${redisCmdMonth !== null ? redisCmdMonth : '—'}`,
     '',
+    ...(melEchecs.total > 0 ? [`MEL N'A PAS PU RÉPONDRE (${melEchecs.total} fois depuis le dernier mail)`,
+      ...melEchecs.causes.map(([c, n]) => `- ${n} × ${c}`), ''] : []),
     'QUESTIONS POSÉES À MEL',
     ...(melQuestions.length === 0
       ? ["- Pas de question posée aujourd'hui."]
       : melQuestions.map(q => `- ${String(q.q || '').trim()}${q.cat ? ` [${q.cat}]` : ''}`)),
-    ...(pendingSignals.length > 0 || pendingIdeas.length > 0 ? ['', 'EN ATTENTE DE TRAITEMENT',
-      ...(pendingSignals.length > 0 ? [`- Signalements : ${pendingSignals.length}`] : []),
+    ...(showPending(nbSignals) || pendingIdeas.length > 0 ? ['', 'EN ATTENTE DE TRAITEMENT',
+      ...(showPending(nbSignals) ? [`- Signalements : ${nbSignals === null ? 'Trello illisible ce soir' : nbSignals}`] : []),
       ...(pendingIdeas.length   > 0 ? [`- Idées : ${pendingIdeas.length}`]          : [])] : []),
     '',
     `MAT · Mézières-lez-Cléry · ${new Date().toLocaleDateString('fr-FR', { timeZone:'Europe/Paris' })}`
@@ -397,6 +407,7 @@ ${pendingSignals.length > 0 || pendingIdeas.length > 0 ? card('📋 En attente d
 
   console.log(`📧 Email stats quotidien envoyé à ${DAILY_STATS_EMAIL}`);
   // APRÈS l'envoi seulement : un mail raté garde ses items pour le suivant.
+  await viderEchecs(melEchecs.total).catch(e => console.warn('[mel-echecs] vidage:', e.message));
   await marquerVeillePresseEnvoyee(veillePresse).catch(e => console.warn('[veille-presse] vidage:', e.message));
 }
 

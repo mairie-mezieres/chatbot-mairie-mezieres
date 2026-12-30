@@ -575,6 +575,20 @@ Les trois règles à respecter pour toute évolution du mail :
 | Chaque `<td>` de texte déclare sa propre `font-family` | Sous Outlook, une cellule n'hérite pas de la police de `<body>` |
 | Mise en page en `<table>` (helpers `card`, `statCell`, `statGrid`) | `grid` et `flex` sont ignorés par Outlook (moteur Word) |
 
+### Signalements en attente et échecs de MEL
+
+- **« Signalements en attente »** se compte **dans Trello** (cartes `[Signalement]` dont
+  la liste n'est ni « en cours » ni « résolu »), avec la même lecture que l'app. ⛔ Jamais
+  sur le journal Redis `mat:signals` : il n'a pas de statut et mélange signalements, bugs
+  et demandes — le mail du 30 décembre 2026 annonçait **82** en attente pour **6** réels.
+  Trello injoignable : le mail affiche « — / Trello illisible ce soir », pas un 0. Les
+  bugs et les demandes ne sont pas comptés.
+- **« MEL n'a pas pu répondre »** n'apparaît que s'il y a eu des échecs depuis le dernier
+  mail : nombre et **cause** (clé refusée, crédit épuisé, quota, délai dépassé, panne…).
+  File `mat:mel:echecs` (`lib/mel-echecs.js`), vidée après un envoi réussi. Seule la cause
+  est gardée, jamais la question : cette carte ne dépend donc pas du réglage qui active
+  le journal des questions. Suite à donner : 🧪 Services → 🤖 Mistral (§6).
+
 ### Ajouter un service au mail et au tableau de bord
 
 Le comptage d'usage est **générique** : `POST /stats/track` accepte n'importe quel

@@ -9,6 +9,7 @@ const {
   _melDeviceId, _detectInjection, _checkMelAccess, _recordMelUse, _blockMelDevice,
   MEL_DAILY_LIMIT
 } = require("../lib/mel");
+const { noterEchec } = require("../lib/mel-echecs");
 
 // ── Proxy MEL pour la PWA ─────────────────────────────────────
 const MEL_ALLOWED_ROLES = new Set(["user", "assistant"]);
@@ -77,6 +78,7 @@ router.post("/mel", melLimiter, async (req, res) => {
     res.json({ reply: cleanReply, provider: result.provider, showElus, showUrbanisme });
   } catch(e) {
     console.error("❌ MEL proxy:", e.message);
+    noterEchec(null); // hors Mistral (generateMelReply traite les siens) : erreur interne
     res.json({ reply:"Je rencontre une difficulté technique. Contactez la mairie au 02 38 45 61 76 ou mairie@mezieres-lez-clery.fr 😊", provider:"fallback" });
   }
 });

@@ -199,6 +199,21 @@ async function _fetchTrelloRich() {
   return result;
 }
 
+// Signalements encore « à traiter » dans Trello, pour le mail quotidien.
+// ⛔ Jamais sur `mat:signals` : ce journal Redis n'a pas de statut et mélange
+// bugs et demandes — tout y paraissait « en attente » (82 annoncés pour 6 réels).
+// `null` = Trello non configuré ou injoignable : à dire, jamais à afficher comme 0.
+async function compterSignalementsEnAttente() {
+  if (!TRELLO_KEY || !TRELLO_TOKEN || !TRELLO_LIST_ID_SIG) return null;
+  try {
+    const { signalements } = await _fetchTrelloRich();
+    return signalements.filter(s => s.status === 'pending').length;
+  } catch (e) {
+    console.warn('signalements en attente:', e.message);
+    return null;
+  }
+}
+
 // Vue citoyen : description anonymisée, champs publics seulement.
 async function _fetchTrelloSignalements() {
   const rich = await _fetchTrelloRich();
@@ -424,3 +439,4 @@ router.delete("/admin/signals/:id", adminAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.compterSignalementsEnAttente = compterSignalementsEnAttente;
