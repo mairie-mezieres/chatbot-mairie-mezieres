@@ -10,6 +10,7 @@ const {
   TRELLO_LIST_ID_BUG, TRELLO_LIST_ID_SIG, TRELLO_LIST_ID_DEMANDE,
   GOOGLE_CALENDAR_ICAL, AUTO_POST_DROUGHT_ALERTS
 } = require("../config");
+const { messageMistral } = require("../lib/mel-echecs");
 const { adminAuth } = require("../lib/middleware");
 const { getGoogleCalendarClient } = require("../lib/calendar");
 const { getCachedMeteoForecast, fetchMeteoFranceVigilanceRaw, extractDepartmentVigilance } = require("../lib/meteo");
@@ -507,12 +508,19 @@ services.push(await runCheck("trello", "Trello notifications", "📌", async () 
         { role: "user", content: "Test MAT" }
       ]
     };
+    // Sans nouvel essai, contrairement à MEL : le diagnostic montre l'état brut.
     const r = await axios.post(MISTRAL_URL, payload, {
       timeout: 20000,
       headers: {
         Authorization: `Bearer ${MISTRAL_API_KEY}`,
         "Content-Type": "application/json"
       }
+    }).catch(e => {
+      // Le message de Mistral dit quelle limite est en cause ; sans lui, l'admin
+      // ne lisait que « Request failed with status code 429 ».
+      const m = messageMistral(e);
+      if (m) e.message = `HTTP ${e.response.status} — ${m}`;
+      throw e;
     });
     return {
       status: "ok",

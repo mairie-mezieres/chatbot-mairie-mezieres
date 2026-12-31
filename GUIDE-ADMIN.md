@@ -492,7 +492,7 @@ Lance un test en direct de chaque brique. Statuts : 🟢 OK · 🟡 attention ·
 | 📅 Agenda public | Lecture du calendrier Google (iCal) |
 | 🗓️ Google Calendar (écriture) | Création/suppression d'un événement test |
 | 📌 Trello | Listes bug/signalement/demande accessibles |
-| 🤖 Mistral | L'IA française répond |
+| 🤖 Mistral | L'IA française répond. En échec, la ligne porte le **message de Mistral** (« HTTP 429 — … ») : lui seul dit quelle limite est atteinte. Un 429 n'est pas une clé refusée (401) ; le vérifier dans la console Mistral (limites, offre). MEL, elle, retente **une fois** après 2 s sur un 429 ; le diagnostic, non |
 | 📘 Facebook Page | Token de page valide (sortant) |
 | 📡 **Webhook Facebook (entrant)** | Abonnement au `feed` + présence de `FACEBOOK_APP_SECRET` (voir §5) |
 | 🚱 **Restrictions sécheresse (VigiEau)** | Niveau sécheresse courant de la commune (voir §5ter) |
