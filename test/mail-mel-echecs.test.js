@@ -9,13 +9,13 @@ Object.assign(process.env, {
   UPSTASH_REDIS_REST_URL: "http://redis.invalid", UPSTASH_REDIS_REST_TOKEN: "t",
   REDIS_URL: "http://redis.invalid", REDIS_TOKEN: "t",
   TRELLO_KEY: "k", TRELLO_TOKEN: "t", TRELLO_LIST_ID_SIG: "l1", TRELLO_LIST_ID_BUG: "",
-  MISTRAL_API_KEY: "cle-secrete"
+  MISTRAL_API_KEY: "cle-secrete", ADMIN_PASSWORD: "mdp-test-admin"
 });
 const { test, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const axios = require("axios");
 
-let file, trelloKo, resendKo, mail;
+let appels, reponsesMistral, file, trelloKo, resendKo, mail;
 const carte = (id, name, idList) => ({ id, name, idList, desc: "", dateLastActivity: "2026-12-01T00:00:00Z" });
 const CARTES = [
   carte("a", "[Signalement] Voirie", "l1"), carte("b", "[Signalement] Eau", "l1"),
@@ -38,7 +38,12 @@ axios.get = async (url) => {
 axios.post = async (url, payload) => {
   url = String(url);
   if (url.includes("resend")) { if (resendKo) throw new Error("resend down"); mail = payload; return { data: {} }; }
-  if (url.includes("mistral")) throw Object.assign(new Error("Bearer cle-secrete"), { response: { status: 429 } });
+  if (url.includes("mistral")) {
+    appels++;
+    const status = reponsesMistral.shift() || 429;
+    if (status === 200) return { data: { choices: [{ message: { content: "Réponse de MEL" } }] } };
+    throw Object.assign(new Error("Bearer cle-secrete"), { response: { status, data: { object: "error", message: "Requests rate limit exceeded" } } });
+  }
   if (url.endsWith("/pipeline")) for (const [cmd, cle, a] of payload) {
     if (cle !== "mat:mel:echecs") continue;
     if (cmd === "RPUSH") file.push(a);
@@ -48,7 +53,7 @@ axios.post = async (url, payload) => {
 };
 const app = require("../app");
 const { generateMelReply } = require("../lib/mel");
-const { causeEchec } = require("../lib/mel-echecs");
+const { causeEchec, messageMistral } = require("../lib/mel-echecs");
 
 async function envoyer() {
   const server = app.listen(0);
@@ -57,7 +62,7 @@ async function envoyer() {
   await r.text(); server.close();
   return r.status;
 }
-beforeEach(() => { file = []; trelloKo = resendKo = false; mail = null; });
+beforeEach(() => { appels = 0; reponsesMistral = []; file = []; trelloKo = resendKo = false; mail = null; });
 
 // En premier : ensuite la lecture Trello est en cache pour 60 s.
 test("Trello injoignable : le mail le dit, et n'annonce ni 0 ni 82", async () => {
@@ -93,10 +98,44 @@ test("un échec de Mistral est annoncé avec sa cause, puis retiré après envoi
   assert.equal(file.length, 0);
 });
 
+test("un 429 passager est rattrapé par un seul nouvel essai", async () => {
+  reponsesMistral = [429, 200];
+  const q = "quel est le role du conseil";
+  const r = await generateMelReply(q, [{ role: "user", content: q }]);
+  assert.equal(r.reply, "Réponse de MEL");
+  assert.equal(appels, 2);
+  assert.equal(file.length, 0, "rattrapé : ce n'est pas un échec");
+});
+
+test("429 persistant : deux appels, pas plus ; clé refusée : un seul", async () => {
+  for (const [status, attendu] of [[429, 2], [401, 1]]) {
+    appels = 0; reponsesMistral = [status, status, status];
+    const q = `question sans regle ${status}`;
+    assert.equal((await generateMelReply(q, [{ role: "user", content: q }])).provider, "fallback");
+    assert.equal(appels, attendu, `HTTP ${status}`);
+  }
+});
+
+test("le message de Mistral est lu où il se trouve", () => {
+  assert.equal(messageMistral({ response: { data: { message: "Requests rate limit exceeded" } } }), "Requests rate limit exceeded");
+  assert.equal(messageMistral({ response: { data: { detail: "Unauthorized" } } }), "Unauthorized");
+  assert.equal(messageMistral(new Error("timeout")), "");
+});
+
 test("chaque type de panne a sa cause", () => {
   assert.match(causeEchec({ response: { status: 401 } }), /clé/);
   assert.match(causeEchec({ response: { status: 402 } }), /crédit/);
   assert.match(causeEchec({ response: { status: 503 } }), /panne chez Mistral/);
   assert.match(causeEchec({ code: "ECONNABORTED" }), /délai/);
   assert.equal(causeEchec(null), "erreur interne du serveur");
+});
+
+test("le diagnostic de l'admin affiche le message de Mistral", async () => {
+  const server = app.listen(0);
+  await new Promise(r => server.once("listening", r));
+  const r = await fetch(`http://127.0.0.1:${server.address().port}/admin/services/test`, { headers: { "x-admin-token": "mdp-test-admin" } });
+  const d = await r.json(); server.close();
+  const m = d.services.find(s => s.key === "mistral");
+  assert.equal(m.status, "danger");
+  assert.equal(m.message, "HTTP 429 — Requests rate limit exceeded");
 });
